@@ -5,7 +5,6 @@ import os
 import platform
 from os import stat
 from os.path import dirname, exists, isdir, join
-from pathlib import Path
 
 import pytest
 
@@ -30,9 +29,9 @@ async def test_statvfs():
     assert statvfs_res.f_bsize == os.statvfs("/").f_bsize
 
 
-async def test_remove():
+async def test_remove(tmp_path):
     """Test the remove call."""
-    filename = join(dirname(__file__), "resources", "test_file2.txt")
+    filename = join(tmp_path, "test_file2.txt")
     with open(filename, "w") as f:
         f.write("Test file for remove call")
 
@@ -41,9 +40,9 @@ async def test_remove():
     assert exists(filename) is False
 
 
-async def test_unlink():
+async def test_unlink(tmp_path):
     """Test the unlink call."""
-    filename = join(dirname(__file__), "resources", "test_file2.txt")
+    filename = join(tmp_path, "test_file2.txt")
     with open(filename, "w") as f:
         f.write("Test file for unlink call")
 
@@ -52,31 +51,33 @@ async def test_unlink():
     assert exists(filename) is False
 
 
-async def test_mkdir_and_rmdir():
+async def test_mkdir_and_rmdir(tmp_path):
     """Test the mkdir and rmdir call."""
-    directory = join(dirname(__file__), "resources", "test_dir")
+    directory = join(tmp_path, "test_dir")
     await aiofiles.os.mkdir(directory)
     assert isdir(directory)
     await aiofiles.os.rmdir(directory)
     assert exists(directory) is False
 
 
-async def test_rename():
+async def test_rename(tmp_path):
     """Test the rename call."""
-    old_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    new_filename = join(dirname(__file__), "resources", "test_file2.txt")
+    old_filename = join(tmp_path, "test_file1.txt")
+    new_filename = join(tmp_path, "test_file2.txt")
+    with open(old_filename, "w") as f:
+        f.write("0123456789")
     await aiofiles.os.rename(old_filename, new_filename)
     assert exists(old_filename) is False and exists(new_filename)
     await aiofiles.os.rename(new_filename, old_filename)
     assert exists(old_filename) and exists(new_filename) is False
 
 
-async def test_renames():
+async def test_renames(tmp_path):
     """Test the renames call."""
-    old_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    new_filename = join(
-        dirname(__file__), "resources", "subdirectory", "test_file2.txt"
-    )
+    old_filename = join(tmp_path, "test_file1.txt")
+    new_filename = join(tmp_path, "subdirectory", "test_file2.txt")
+    with open(old_filename, "w") as f:
+        f.write("0123456789")
     await aiofiles.os.renames(old_filename, new_filename)
     assert exists(old_filename) is False and exists(new_filename)
     await aiofiles.os.renames(new_filename, old_filename)
@@ -87,10 +88,12 @@ async def test_renames():
     )
 
 
-async def test_replace():
+async def test_replace(tmp_path):
     """Test the replace call."""
-    old_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    new_filename = join(dirname(__file__), "resources", "test_file2.txt")
+    old_filename = join(tmp_path, "test_file1.txt")
+    new_filename = join(tmp_path, "test_file2.txt")
+    with open(old_filename, "w") as f:
+        f.write("0123456789")
 
     await aiofiles.os.replace(old_filename, new_filename)
     assert exists(old_filename) is False and exists(new_filename)
@@ -197,10 +200,12 @@ async def test_isdir():
     assert result
 
 
-async def test_islink():
+async def test_islink(tmp_path):
     """Test the path.islink call."""
-    src_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    dst_filename = join(dirname(__file__), "resources", "test_file2.txt")
+    src_filename = join(tmp_path, "test_file1.txt")
+    dst_filename = join(tmp_path, "test_file2.txt")
+    with open(src_filename, "w") as f:
+        f.write("0123456789")
     await aiofiles.os.symlink(src_filename, dst_filename)
     assert await aiofiles.os.path.islink(dst_filename)
     await aiofiles.os.remove(dst_filename)
@@ -255,10 +260,12 @@ async def test_getctime():
     assert result
 
 
-async def test_link():
+async def test_link(tmp_path):
     """Test the link call."""
-    src_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    dst_filename = join(dirname(__file__), "resources", "test_file2.txt")
+    src_filename = join(tmp_path, "test_file1.txt")
+    dst_filename = join(tmp_path, "test_file2.txt")
+    with open(src_filename, "w") as f:
+        f.write("0123456789")
     initial_src_nlink = stat(src_filename).st_nlink
     await aiofiles.os.link(src_filename, dst_filename)
     assert (
@@ -276,10 +283,12 @@ async def test_link():
     )
 
 
-async def test_symlink():
+async def test_symlink(tmp_path):
     """Test the symlink call."""
-    src_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    dst_filename = join(dirname(__file__), "resources", "test_file2.txt")
+    src_filename = join(tmp_path, "test_file1.txt")
+    dst_filename = join(tmp_path, "test_file2.txt")
+    with open(src_filename, "w") as f:
+        f.write("0123456789")
     await aiofiles.os.symlink(src_filename, dst_filename)
     assert (
         exists(src_filename)
@@ -293,28 +302,30 @@ async def test_symlink():
 @pytest.mark.skipif(
     platform.system() == "Windows", reason="Doesn't work on Win properly"
 )
-async def test_readlink():
+async def test_readlink(tmp_path):
     """Test the readlink call."""
-    src_filename = join(dirname(__file__), "resources", "test_file1.txt")
-    dst_filename = join(dirname(__file__), "resources", "test_file2.txt")
+    src_filename = join(tmp_path, "test_file1.txt")
+    dst_filename = join(tmp_path, "test_file2.txt")
+    with open(src_filename, "w") as f:
+        f.write("0123456789")
     await aiofiles.os.symlink(src_filename, dst_filename)
     symlinked_path = await aiofiles.os.readlink(dst_filename)
     assert src_filename == symlinked_path
     await aiofiles.os.remove(dst_filename)
 
 
-async def test_listdir_empty_dir():
+async def test_listdir_empty_dir(tmp_path):
     """Test the listdir call when the dir is empty."""
-    directory = join(dirname(__file__), "resources", "empty_dir")
+    directory = join(tmp_path, "empty_dir")
     await aiofiles.os.mkdir(directory)
     dir_list = await aiofiles.os.listdir(directory)
     assert dir_list == []
     await aiofiles.os.rmdir(directory)
 
 
-async def test_listdir_dir_with_only_one_file():
+async def test_listdir_dir_with_only_one_file(tmp_path):
     """Test the listdir call when the dir has one file."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     some_file = join(some_dir, "some_file.txt")
     await aiofiles.os.mkdir(some_dir)
     with open(some_file, "w") as f:
@@ -325,9 +336,9 @@ async def test_listdir_dir_with_only_one_file():
     await aiofiles.os.rmdir(some_dir)
 
 
-async def test_listdir_dir_with_only_one_dir():
+async def test_listdir_dir_with_only_one_dir(tmp_path):
     """Test the listdir call when the dir has one dir."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     other_dir = join(some_dir, "other_dir")
     await aiofiles.os.mkdir(some_dir)
     await aiofiles.os.mkdir(other_dir)
@@ -337,9 +348,9 @@ async def test_listdir_dir_with_only_one_dir():
     await aiofiles.os.rmdir(some_dir)
 
 
-async def test_listdir_dir_with_multiple_files():
+async def test_listdir_dir_with_multiple_files(tmp_path):
     """Test the listdir call when the dir has multiple files."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     some_file = join(some_dir, "some_file.txt")
     other_file = join(some_dir, "other_file.txt")
     await aiofiles.os.mkdir(some_dir)
@@ -355,9 +366,9 @@ async def test_listdir_dir_with_multiple_files():
     await aiofiles.os.rmdir(some_dir)
 
 
-async def test_listdir_dir_with_a_file_and_a_dir():
+async def test_listdir_dir_with_a_file_and_a_dir(tmp_path):
     """Test the listdir call when the dir has files and other dirs."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     other_dir = join(some_dir, "other_dir")
     some_file = join(some_dir, "some_file.txt")
     await aiofiles.os.mkdir(some_dir)
@@ -372,16 +383,16 @@ async def test_listdir_dir_with_a_file_and_a_dir():
     await aiofiles.os.rmdir(some_dir)
 
 
-async def test_listdir_non_existing_dir():
+async def test_listdir_non_existing_dir(tmp_path):
     """Test the listdir call when the dir doesn't exist."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     with pytest.raises(FileNotFoundError):
         await aiofiles.os.listdir(some_dir)
 
 
-async def test_scantdir_empty_dir():
+async def test_scantdir_empty_dir(tmp_path):
     """Test the scandir call when the dir is empty."""
-    empty_dir = join(dirname(__file__), "resources", "empty_dir")
+    empty_dir = join(tmp_path, "empty_dir")
     await aiofiles.os.mkdir(empty_dir)
     dir_iterator = await aiofiles.os.scandir(empty_dir)
     dir_list = []
@@ -391,9 +402,9 @@ async def test_scantdir_empty_dir():
     await aiofiles.os.rmdir(empty_dir)
 
 
-async def test_scandir_dir_with_only_one_file():
+async def test_scandir_dir_with_only_one_file(tmp_path):
     """Test the scandir call when the dir has one file."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     some_file = join(some_dir, "some_file.txt")
     await aiofiles.os.mkdir(some_dir)
     with open(some_file, "w") as f:
@@ -405,9 +416,9 @@ async def test_scandir_dir_with_only_one_file():
     await aiofiles.os.rmdir(some_dir)
 
 
-async def test_scandir_dir_with_only_one_dir():
+async def test_scandir_dir_with_only_one_dir(tmp_path):
     """Test the scandir call when the dir has one dir."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     other_dir = join(some_dir, "other_dir")
     await aiofiles.os.mkdir(some_dir)
     await aiofiles.os.mkdir(other_dir)
@@ -418,17 +429,17 @@ async def test_scandir_dir_with_only_one_dir():
     await aiofiles.os.rmdir(some_dir)
 
 
-async def test_scandir_non_existing_dir():
+async def test_scandir_non_existing_dir(tmp_path):
     """Test the scandir call when the dir doesn't exist."""
-    some_dir = join(dirname(__file__), "resources", "some_dir")
+    some_dir = join(tmp_path, "some_dir")
     with pytest.raises(FileNotFoundError):
         await aiofiles.os.scandir(some_dir)
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Doesn't work on Win")
-async def test_access():
-    temp_file = Path(__file__).parent.joinpath("resources", "os_access_temp.txt")
-    temp_dir = Path(__file__).parent.joinpath("resources", "os_access_temp")
+async def test_access(tmp_path):
+    temp_file = tmp_path.joinpath("os_access_temp.txt")
+    temp_dir = tmp_path.joinpath("os_access_temp")
 
     # prepare
     if temp_file.exists():
