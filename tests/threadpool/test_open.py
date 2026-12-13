@@ -1,4 +1,5 @@
 import asyncio
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -78,3 +79,27 @@ async def test_filetask_async_context_aexit():
         assert task.cancelled
 
     assert file_ref.closed
+
+
+async def test_open_cancel_no_resource_leak(tmp_path):
+    """Cancelling aiofiles.open() mid-executor must not leak open file handles."""
+    test_file = tmp_path / "cancel.txt"
+    test_file.write_text("0123456789")
+
+    async def worker():
+        async with aioopen(test_file, "r"):
+            await asyncio.sleep(10)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        for _ in range(10):
+            task = asyncio.create_task(worker())
+            await asyncio.sleep(0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        # Give any in-flight executor task a moment to complete and clean up.
+        await asyncio.sleep(0.05)
+
+    resource_warnings = [w for w in caught if issubclass(w.category, ResourceWarning)]
+    assert not resource_warnings

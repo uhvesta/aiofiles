@@ -1,8 +1,10 @@
+import asyncio
 import io
 import os
 import platform
 import shutil
 import sys
+import warnings
 
 import pytest
 
@@ -176,3 +178,29 @@ async def test_temporary_directory_delete(tmp_path):
         dir_path = d
         assert os.path.exists(dir_path)
     assert not os.path.exists(dir_path)
+
+
+async def test_tempfile_cancel_no_resource_leak(tmp_path):
+    """Cancelling temp file/directory creation must not leak handles or paths."""
+    async def open_temp_file():
+        async with tempfile.NamedTemporaryFile(dir=tmp_path):
+            await asyncio.sleep(10)
+
+    async def open_temp_dir():
+        async with tempfile.TemporaryDirectory(dir=tmp_path):
+            await asyncio.sleep(10)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        for worker in (open_temp_file, open_temp_dir):
+            for _ in range(5):
+                task = asyncio.create_task(worker())
+                await asyncio.sleep(0)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+        await asyncio.sleep(0.05)
+
+    assert list(tmp_path.iterdir()) == []
+    resource_warnings = [w for w in caught if issubclass(w.category, ResourceWarning)]
+    assert not resource_warnings

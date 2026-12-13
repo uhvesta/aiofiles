@@ -11,8 +11,13 @@ from io import (
     FileIO,
     TextIOBase,
 )
+from operator import methodcaller
 
-from ..base import AiofilesContextManager
+from ..base import (
+    AiofilesContextManager,
+    cleanup_in_executor,
+    run_in_executor_with_cleanup,
+)
 from .binary import (
     AsyncBufferedIOBase,
     AsyncBufferedReader,
@@ -90,9 +95,12 @@ async def _open(
         closefd=closefd,
         opener=opener,
     )
-    f = await loop.run_in_executor(executor, cb)
-
-    return wrap(f, loop=loop, executor=executor)
+    f = await run_in_executor_with_cleanup(loop, executor, cb, methodcaller("close"))
+    try:
+        return wrap(f, loop=loop, executor=executor)
+    except BaseException:
+        await cleanup_in_executor(loop, executor, methodcaller("close"), f)
+        raise
 
 
 @singledispatch

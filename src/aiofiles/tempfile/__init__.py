@@ -2,13 +2,18 @@ import asyncio
 import sys
 from functools import partial, singledispatch
 from io import BufferedRandom, BufferedReader, BufferedWriter, FileIO, TextIOBase
+from operator import methodcaller
 from tempfile import NamedTemporaryFile as syncNamedTemporaryFile
 from tempfile import SpooledTemporaryFile as syncSpooledTemporaryFile
 from tempfile import TemporaryDirectory as syncTemporaryDirectory
 from tempfile import TemporaryFile as syncTemporaryFile
 from tempfile import _TemporaryFileWrapper as syncTemporaryFileWrapper
 
-from ..base import AiofilesContextManager
+from ..base import (
+    AiofilesContextManager,
+    cleanup_in_executor,
+    run_in_executor_with_cleanup,
+)
 from ..threadpool.binary import AsyncBufferedIOBase, AsyncBufferedReader, AsyncFileIO
 from ..threadpool.text import AsyncTextIOWrapper
 from .temptypes import AsyncSpooledTemporaryFile, AsyncTemporaryDirectory
@@ -234,16 +239,9 @@ if sys.version_info >= (3, 12):
                 dir=dir,
             )
 
-        f = await loop.run_in_executor(executor, cb)
+        f = await run_in_executor_with_cleanup(loop, executor, cb, methodcaller("close"))
 
-        # Wrap based on type of underlying IO object
-        if type(f) is syncTemporaryFileWrapper:
-            # _TemporaryFileWrapper was used (named files)
-            result = wrap(f.file, f, loop=loop, executor=executor)
-            result._closer = f._closer
-            return result
-        # IO object was returned directly without wrapper
-        return wrap(f, f, loop=loop, executor=executor)
+        return await _wrap_temporary_file(f, loop=loop, executor=executor, set_closer=True)
 
 else:
 
@@ -289,17 +287,27 @@ else:
                 dir=dir,
             )
 
-        f = await loop.run_in_executor(executor, cb)
+        f = await run_in_executor_with_cleanup(loop, executor, cb, methodcaller("close"))
 
-        # Wrap based on type of underlying IO object
+        return await _wrap_temporary_file(f, loop=loop, executor=executor, set_closer=False)
+
+
+async def _wrap_temporary_file(f, *, loop, executor, set_closer):
+    """Wrap an opened stdlib temporary file object, closing it if wrapping fails."""
+    try:
         if type(f) is syncTemporaryFileWrapper:
             # _TemporaryFileWrapper was used (named files)
             result = wrap(f.file, f, loop=loop, executor=executor)
-            # add delete property
-            result.delete = f.delete
+            if set_closer:
+                result._closer = f._closer
+            else:
+                result.delete = f.delete
             return result
         # IO object was returned directly without wrapper
         return wrap(f, f, loop=loop, executor=executor)
+    except BaseException:
+        await cleanup_in_executor(loop, executor, methodcaller("close"), f)
+        raise
 
 
 async def _spooled_temporary_file(
@@ -330,7 +338,7 @@ async def _spooled_temporary_file(
         dir=dir,
     )
 
-    f = await loop.run_in_executor(executor, cb)
+    f = await run_in_executor_with_cleanup(loop, executor, cb, methodcaller("close"))
 
     # Single interface provided by SpooledTemporaryFile for all modes
     return AsyncSpooledTemporaryFile(f, loop=loop, executor=executor)
@@ -360,7 +368,9 @@ if sys.version_info >= (3, 12):
             ignore_cleanup_errors,
             delete=delete,
         )
-        f = await loop.run_in_executor(executor, cb)
+        f = await run_in_executor_with_cleanup(
+            loop, executor, cb, methodcaller("cleanup")
+        )
 
         return AsyncTemporaryDirectory(f, loop=loop, executor=executor)
 
@@ -374,7 +384,9 @@ else:
             loop = asyncio.get_running_loop()
 
         cb = partial(syncTemporaryDirectory, suffix, prefix, dir)
-        f = await loop.run_in_executor(executor, cb)
+        f = await run_in_executor_with_cleanup(
+            loop, executor, cb, methodcaller("cleanup")
+        )
 
         return AsyncTemporaryDirectory(f, loop=loop, executor=executor)
 
@@ -383,8 +395,7 @@ class AiofilesContextManagerTempDir(AiofilesContextManager):
     """With returns the directory location, not the object (matching sync lib)"""
 
     async def __aenter__(self):
-        self._obj = await self._coro
-        return self._obj.name
+        return (await self).name
 
 
 @singledispatch
