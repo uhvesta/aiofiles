@@ -1,3 +1,4 @@
+import asyncio
 import io
 import os
 import platform
@@ -176,3 +177,42 @@ async def test_temporary_directory_delete(tmp_path):
         dir_path = d
         assert os.path.exists(dir_path)
     assert not os.path.exists(dir_path)
+
+
+async def test_spooled_temporary_file_concurrent_rollover():
+    """Concurrent writes and operations across max_size rollover must not race."""
+    async with tempfile.SpooledTemporaryFile(max_size=4, mode="w+b") as f:
+        await f.write(b"1234")
+        await asyncio.gather(
+            f.write(b"5678"),
+            f.write(b"90ab"),
+        )
+        await f.seek(0)
+        content = await f.read()
+        assert len(content) == 12
+        assert content.startswith(b"1234")
+        assert sorted((content[4:8], content[8:12])) == [b"5678", b"90ab"]
+
+    async with tempfile.SpooledTemporaryFile(max_size=4, mode="w+b") as f:
+        await f.write(b"1234")
+        await asyncio.gather(
+            f.write(b"5678"),
+            f.tell(),
+            f.flush(),
+            f.fileno(),
+        )
+        await f.seek(0)
+        assert await f.read() == b"12345678"
+
+    async with tempfile.SpooledTemporaryFile(max_size=4, mode="w+") as f:
+        await f.write("abcd")
+        await asyncio.gather(
+            f.writelines(["ef", "gh"]),
+            f.writelines(["ij", "kl"]),
+            f.rollover(),
+        )
+        await f.seek(0)
+        text = await f.read()
+        assert len(text) == 12
+        assert text.startswith("abcd")
+        assert sorted((text[4:8], text[8:12])) == ["efgh", "ijkl"]
