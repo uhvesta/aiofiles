@@ -56,10 +56,13 @@ async def test_file_async_context_aexit_uses_configured_executor():
 
 
 async def test_filetask_async_context_aexit():
+    file_opened = asyncio.Event()
+
     async def _process_test_file(file_ctx, sleep_time: float = 1.0):
         nonlocal file_ref
         async with file_ctx as fp:
             file_ref = file_ctx._obj
+            file_opened.set()
             await asyncio.sleep(sleep_time)
             await fp.read()
 
@@ -72,9 +75,10 @@ async def test_filetask_async_context_aexit():
     task = asyncio.create_task(
         _process_test_file(file_ctx=file_ctx, sleep_time=sleep_time)
     )
+    await file_opened.wait()
     try:
         await asyncio.wait_for(task, timeout=cancel_time)
     except asyncio.TimeoutError:
-        assert task.cancelled
+        assert task.cancelled()
 
     assert file_ref.closed
