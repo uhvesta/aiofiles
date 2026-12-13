@@ -1,7 +1,52 @@
-from asyncio import get_running_loop
+import threading
+from asyncio import get_running_loop, shield
 from collections.abc import Awaitable
 from contextlib import AbstractAsyncContextManager
 from functools import partial, wraps
+
+
+async def cleanup_in_executor(loop, executor, cleanup, res):
+    """Run ``cleanup(res)`` on ``executor``, shielding against re-cancellation."""
+    try:
+        fut = loop.run_in_executor(executor, cleanup, res)
+    except RuntimeError:
+        cleanup(res)
+    else:
+        await shield(fut)
+
+
+async def run_in_executor_with_cleanup(loop, executor, cb, cleanup):
+    """Run ``cb`` in ``executor``, calling ``cleanup(res)`` if aborted."""
+    lock = threading.Lock()
+    aborted = False
+    has_result = False
+    result = None
+
+    def _run():
+        nonlocal has_result, result
+        res = cb()
+        with lock:
+            if aborted:
+                cleanup(res)
+                return None
+            result = res
+            has_result = True
+            return res
+
+    try:
+        return await loop.run_in_executor(executor, _run)
+    except BaseException:
+        with lock:
+            aborted = True
+            if has_result:
+                res_to_clean = result
+                result = None
+                has_result = False
+            else:
+                res_to_clean = None
+        if res_to_clean is not None:
+            await cleanup_in_executor(loop, executor, cleanup, res_to_clean)
+        raise
 
 
 def wrap(func):
@@ -73,7 +118,11 @@ class AiofilesContextManager(Awaitable, AbstractAsyncContextManager):
         return await self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        await self._obj._loop.run_in_executor(
-            self._obj._executor, self._obj._file.__exit__, exc_type, exc_val, exc_tb
-        )
+        obj = self._obj
+        if obj is None:
+            return
         self._obj = None
+        fut = obj._loop.run_in_executor(
+            obj._executor, obj._file.__exit__, exc_type, exc_val, exc_tb
+        )
+        await shield(fut)
